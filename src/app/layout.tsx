@@ -15,6 +15,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://upiwrapped.app'),
   title: 'UPI Wrapped 2026: 100% Offline Spending Roast',
   description:
     'Drop your Paytm, PhonePe, Google Pay, or bank statement. Get 6 editorial Story cards & a shareable thermal receipt in 2 seconds. 100% offline in browser RAM.',
