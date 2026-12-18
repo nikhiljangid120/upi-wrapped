@@ -19,12 +19,41 @@ interface PdfTextItem {
   hasEOL?: boolean;
 }
 
+const WORKER_PATH = '/pdf.worker.min.mjs';
+let warmWorkerUrl: string | null = null;
+let warmPromise: Promise<void> | null = null;
+
+/**
+ * Pre-loads the pdf.js module and its worker from this same origin while the
+ * user is still online, so a PDF dropped after turning Wi-Fi off still parses.
+ * Only static app code is fetched here; no statement data is involved.
+ */
+export function warmPdfEngine(): Promise<void> {
+  if (warmPromise) return warmPromise;
+  warmPromise = (async () => {
+    try {
+      await import('pdfjs-dist');
+      if (typeof fetch === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+      const res = await fetch(WORKER_PATH);
+      if (!res.ok) return;
+      const code = await res.text();
+      warmWorkerUrl = URL.createObjectURL(
+        new Blob([code], { type: 'text/javascript' })
+      );
+    } catch {
+      // Best effort: parsing falls back to loading the worker on demand.
+      warmPromise = null;
+    }
+  })();
+  return warmPromise;
+}
+
 export async function extractPdfText(
   buffer: ArrayBuffer,
   password?: string
 ): Promise<string> {
   const pdfjsLib = await import('pdfjs-dist');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = warmWorkerUrl ?? WORKER_PATH;
 
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(buffer),

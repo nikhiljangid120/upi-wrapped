@@ -5,7 +5,8 @@ export type StatementSource =
   | 'phonepe'
   | 'gpay'
   | 'bank_fallback'
-  | 'sample';
+  | 'sample'
+  | 'self_reported';
 
 export type SpendCategory =
   | 'Food Delivery'

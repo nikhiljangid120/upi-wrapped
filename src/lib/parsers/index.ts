@@ -12,7 +12,7 @@ import { parseGPayPdfText } from './gpay';
 import { parseBankCsv, parseBankPdfText } from './bankFallback';
 import { extractPdfText, PdfPasswordError } from './pdfReader';
 
-export { PdfPasswordError } from './pdfReader';
+export { PdfPasswordError, warmPdfEngine } from './pdfReader';
 export { parsePaytmRows, parsePaytmMatrix, parsePaytmPdfText } from './paytm';
 export { parsePhonePePdfText, parsePhonePeCsv } from './phonepe';
 export { parseGPayPdfText } from './gpay';

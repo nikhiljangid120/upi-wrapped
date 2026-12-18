@@ -8,16 +8,27 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldAlert,
+  ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import {
   parseStatementFile,
   PdfPasswordError,
+  warmPdfEngine,
 } from '@/lib/parsers';
 import type { ParsedTransaction, ParserDiagnostics } from '@/lib/types';
 import { computeAnalytics, type FilterMode } from '@/lib/analytics';
 import { getSample2026Transactions } from '@/lib/sampleData';
 import { PasswordModal } from '@/components/PasswordModal';
 import { StoryPlayer } from '@/components/StoryPlayer';
+import { QuickRoastModal } from '@/components/QuickRoastModal';
+import {
+  generateQuickRoastTransactions,
+  WEAKNESS_CATEGORY,
+  type QuickRoastInput,
+} from '@/lib/quickRoast';
+import type { SpendCategory } from '@/lib/types';
+import { SITE_LABEL, type Provenance } from '@/lib/site';
 
 const PREVIEW_BARCODE_WIDTHS = [
   2, 1, 3, 1, 2, 1, 1, 3, 2, 1, 2, 3, 1, 1, 2, 1, 3, 2, 1, 2, 1, 3, 1, 2, 1, 1, 2, 3,
@@ -26,7 +37,10 @@ const PREVIEW_BARCODE_WIDTHS = [
 export default function HomePage() {
   const [transactions, setTransactions] = useState<ParsedTransaction[] | null>(null);
   const [fileName, setFileName] = useState<string>('');
-  const [isSample, setIsSample] = useState(false);
+  const [provenance, setProvenance] = useState<Provenance>('verified');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [personaFocus, setPersonaFocus] = useState<SpendCategory | undefined>(undefined);
+  const [trustOpen, setTrustOpen] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>('2026');
   const [isDragging, setIsDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -37,26 +51,26 @@ export default function HomePage() {
 
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [passwordIncorrect, setPasswordIncorrect] = useState(false);
-  const [siteLabel, setSiteLabel] = useState<string>(
-    process.env.NEXT_PUBLIC_SITE_LABEL || 'upiwrapped2026.vercel.app'
-  );
 
+  // Pre-load the PDF engine (same-origin static code only) so the
+  // "turn off Wi-Fi" test passes for PDFs too.
   useEffect(() => {
-    if (process.env.NEXT_PUBLIC_SITE_LABEL) return;
-    if (typeof window !== 'undefined') {
-      const host = window.location.host;
-      if (host && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
-        setSiteLabel(host);
-      }
-    }
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+    };
+    const run = () => {
+      void warmPdfEngine();
+    };
+    if (w.requestIdleCallback) w.requestIdleCallback(run);
+    else setTimeout(run, 800);
   }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const analytics = useMemo(() => {
     if (!transactions) return null;
-    return computeAnalytics(transactions, filterMode);
-  }, [transactions, filterMode]);
+    return computeAnalytics(transactions, filterMode, { personaFocus });
+  }, [transactions, filterMode, personaFocus]);
 
   const processFile = async (file: File, password?: string) => {
     setLoading(true);
@@ -81,7 +95,8 @@ export default function HomePage() {
       setFilterMode(has2026 ? '2026' : 'all');
       setTransactions(result.transactions);
       setFileName(result.fileName);
-      setIsSample(false);
+      setProvenance('verified');
+      setPersonaFocus(undefined);
       setPendingFile(null);
       setPasswordIncorrect(false);
     } catch (err: unknown) {
@@ -115,15 +130,28 @@ export default function HomePage() {
     const sample = getSample2026Transactions();
     setTransactions(sample);
     setFileName('sample-2026-upi.json');
-    setIsSample(true);
+    setProvenance('sample');
+    setPersonaFocus(undefined);
     setFilterMode('2026');
     setErrorMsg(null);
+  };
+
+  const handleQuickRoast = (input: QuickRoastInput) => {
+    const txns = generateQuickRoastTransactions(input);
+    setTransactions(txns);
+    setFileName('quick-roast');
+    setProvenance('self-reported');
+    setPersonaFocus(WEAKNESS_CATEGORY[input.weakness]);
+    setFilterMode('2026');
+    setErrorMsg(null);
+    setQuickOpen(false);
   };
 
   const handleReset = () => {
     setTransactions(null);
     setFileName('');
-    setIsSample(false);
+    setProvenance('verified');
+    setPersonaFocus(undefined);
     setErrorMsg(null);
     setPendingFile(null);
   };
@@ -147,7 +175,7 @@ export default function HomePage() {
           <StoryPlayer
             analytics={analytics}
             fileName={fileName}
-            isSample={isSample}
+            provenance={provenance}
             filterMode={filterMode}
             totalRawCount={transactions?.length ?? 0}
             onFilterModeChange={setFilterMode}
@@ -238,6 +266,54 @@ export default function HomePage() {
                   <span>Try Sample 2026 Roast</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </button>
+              </div>
+
+              {/* Zero-friction fallback: Quick Roast without a statement */}
+              <button
+                type="button"
+                onClick={() => setQuickOpen(true)}
+                className="mt-2 flex w-full max-w-md items-center justify-center gap-2 rounded-xl border border-white/15 bg-transparent px-4 py-2.5 text-sm font-medium text-[#F5F5F7] transition-colors hover:border-[#C8FF00]/60 hover:text-[#C8FF00]"
+              >
+                <Zap className="h-4 w-4 text-[#C8FF00]" />
+                <span>No PDF handy? Build a 10-Second Quick Roast</span>
+              </button>
+
+              {/* Trust proof */}
+              <div className="mt-3 w-full max-w-md rounded-lg border border-white/10 bg-[#121318]/70 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => setTrustOpen((o) => !o)}
+                  aria-expanded={trustOpen}
+                  className="flex w-full items-center justify-between text-left text-xs font-medium text-[#C9CCD3] transition-colors hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#C8FF00]" />
+                    Verify 0 Network Calls
+                  </span>
+                  {trustOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                {trustOpen && (
+                  <div className="mt-2 space-y-1.5 border-t border-white/10 pt-2 text-[11px] leading-relaxed text-[#8E929B]">
+                    <p>
+                      Your statement is read and roasted entirely in this browser tab. There is no
+                      server, no login, and no analytics script. Don&apos;t trust us, test it:
+                    </p>
+                    <p>
+                      <span className="font-semibold text-white">Wi-Fi test:</span> once this page
+                      has loaded, turn off Wi-Fi or switch on airplane mode, then drop your
+                      statement. It still works, because nothing needs the internet.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-white">DevTools test:</span> press F12
+                      (Cmd+Opt+I on Mac), open the Network tab, clear it, then drop your statement.
+                      You will see 0 new requests.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {errorMsg && (
@@ -384,7 +460,7 @@ export default function HomePage() {
                         ))}
                       </div>
                       <span className="mt-1 text-[9px] tracking-[0.22em] text-[#18181B]/60">
-                        {siteLabel}
+                        {SITE_LABEL}
                       </span>
                     </div>
                   </div>
@@ -401,6 +477,13 @@ export default function HomePage() {
         Independent offline utility. Not affiliated with NPCI, PhonePe, Google
         Pay, or Paytm.
       </footer>
+
+      {quickOpen && (
+        <QuickRoastModal
+          onSubmit={handleQuickRoast}
+          onCancel={() => setQuickOpen(false)}
+        />
+      )}
 
       {/* Password Modal for Protected PDFs */}
       {pendingFile && (
